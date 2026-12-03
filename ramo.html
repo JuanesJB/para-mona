@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#050305">
+<title>Un ramo para mi luna</title>
+<style>
+  :root { --bg: #050305; --rose: #ffc9d2; --soft: #a98a8f; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--rose); overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    -webkit-tap-highlight-color: transparent; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-height: 100dvh; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+
+  canvas { display: block; }
+
+  #msg { text-align: center; margin-top: 1vh; padding: 0 24px; opacity: 0;
+    transform: translateY(8px); transition: opacity 1.8s ease, transform 1.8s ease;
+    font-family: Georgia, "Times New Roman", serif; min-height: 120px; }
+  #msg.show { opacity: 1; transform: none; }
+  #msg .a { text-wrap: balance; font-style: italic; color: var(--soft); font-size: clamp(14px, 3.8vw, 18px); }
+  #msg .b { font-size: clamp(22px, 6.4vw, 32px); margin-top: 6px; color: #ffdbe1; }
+  #msg .c { font-size: clamp(13px, 3.4vw, 15px); color: var(--soft); margin-top: 6px; }
+  #again { margin-top: 14px; background: none; border: 1px solid #3c1a22; color: var(--soft);
+    font: inherit; font-size: 13px; letter-spacing: .08em; padding: 7px 16px; border-radius: 999px;
+    cursor: pointer; }
+
+  #intro { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 18px; background: var(--bg); cursor: pointer; z-index: 5;
+    transition: opacity .9s ease; font-family: Georgia, "Times New Roman", serif; }
+  #intro.out { opacity: 0; pointer-events: none; }
+  #intro .h { font-size: 52px; color: #ff6f8a; animation: pulse 1.6s ease-in-out infinite;
+    filter: drop-shadow(0 0 18px rgba(255,111,138,.45)); }
+  #intro .t { font-size: clamp(22px, 6vw, 30px); font-style: italic; color: #ffdbe1; }
+  #intro .s { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 12px; letter-spacing: .25em; text-transform: uppercase; color: var(--soft); }
+  @keyframes pulse { 0%,100% { transform: scale(1) rotate(0); } 50% { transform: scale(1.12) rotate(20deg); } }
+
+  #music { position: fixed; top: calc(14px + env(safe-area-inset-top)); right: 14px; width: 38px; height: 38px;
+    border-radius: 50%; border: 1px solid #3c1a22; background: #120709; color: var(--rose);
+    font-size: 16px; display: none; align-items: center; justify-content: center; cursor: pointer; z-index: 4; }
+  #music.on { display: flex; }
+  #music.playing { animation: spin 4s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div id="intro" role="button" aria-label="Abrir">
+  <div class="h">✿</div>
+  <div class="t">tengo algo para ti</div>
+  <div class="s">toca para abrir</div>
+</div>
+
+<button id="music" aria-label="Música">♪</button>
+<audio id="song" src="tenias-que-ser-tu.mp3" loop preload="auto"></audio>
+
+<canvas id="c"></canvas>
+
+<div id="msg">
+  <p class="a">Las de verdad se marchitan. Estas te las hice yo, letra por letra.</p>
+  <p class="b">Para ti, mona.</p>
+  <p class="c">— J.</p>
+  <button id="again">otra vez</button>
+</div>
+
+<script>
+(() => {
+  const cv = document.getElementById('c');
+  const ctx = cv.getContext('2d');
+  const off = document.createElement('canvas');
+  const octx = off.getContext('2d', { willReadFrequently: true });
+
+  const RAMP = " .'`:,;-~=+*cxoe%#&8@";
+  const SS = 2;                 // supersampling of the hidden drawing
+  const SW = 100, SH = 128;     // scene units
+
+  let W, H, dpr, fs, cw, chh, cols, rows, k, ox, oy;
+  let rnd = new Float32Array(1);
+
+  function layout() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vw = window.innerWidth, vh = window.innerHeight;
+    W = Math.min(vw, 620);
+    H = Math.max(260, vh - 150);
+    k = Math.min(W / SW, H / SH);
+    W = Math.floor(k * SW); H = Math.floor(k * SH);
+    fs = Math.max(6, Math.min(11, Math.round(W / 62)));
+    cw = fs * 0.62; chh = fs * 1.0;
+    cols = Math.floor(W / cw); rows = Math.floor(H / chh);
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    cv.style.width = W + 'px'; cv.style.height = H + 'px';
+    off.width = cols * SS; off.height = rows * SS;
+    rnd = new Float32Array(cols * rows * 2);
+    for (let i = 0; i < rnd.length; i++) rnd[i] = Math.random();
+  }
+
+  // ---------- scene ----------
+  const PAL = {
+    red:    { throat: [255, 214, 90], main: [228, 30, 42],  tip: [255, 80, 70],  spot: [120, 0, 20] },
+    pink:   { throat: [255, 250, 235], main: [236, 70, 150], tip: [255, 200, 225], spot: [150, 10, 70] },
+    yellow: { throat: [255, 170, 40], main: [255, 215, 50], tip: [255, 245, 150], spot: [200, 90, 20] },
+    white:  { throat: [215, 240, 150], main: [250, 240, 225], tip: [255, 255, 250], spot: [230, 150, 120] },
+    peach:  { throat: [255, 230, 120], main: [255, 160, 110], tip: [255, 215, 180], spot: [190, 60, 40] },
+    wine:   { throat: [255, 120, 60], main: [190, 20, 40],  tip: [240, 60, 60],  spot: [90, 0, 10] },
+    lilac:  { throat: [255, 240, 200], main: [200, 110, 220], tip: [245, 200, 250], spot: [110, 30, 120] },
+  };
+  const BASE = { x: 50, y: 112 };
+  const FLOWERS = [
+    { x: 50, y: 40, s: 15, rot: 0.15, tilt: 0.95, c: 'red' },
+    { x: 46, y: 70, s: 16, rot: -0.3, tilt: 0.75, c: 'white' },
+    { x: 27, y: 58, s: 12, rot: -0.6, tilt: 0.85, c: 'pink' },
+    { x: 24, y: 38, s: 10, rot: 0.4, tilt: 0.8, c: 'yellow' },
+    { x: 72, y: 28, s: 11, rot: 0.2, tilt: 0.9, c: 'yellow' },
+    { x: 75, y: 50, s: 12, rot: 0.8, tilt: 0.8, c: 'pink' },
+    { x: 33, y: 22, s: 9.5, rot: -0.2, tilt: 0.9, c: 'white' },
+    { x: 76, y: 74, s: 10, rot: 0.6, tilt: 0.85, c: 'wine' },
+    { x: 24, y: 80, s: 9.5, rot: -0.9, tilt: 0.8, c: 'yellow' },
+    { x: 56, y: 15, s: 8, rot: 0.1, tilt: 0.9, c: 'lilac' },
+    { x: 62, y: 60, s: 9, rot: 1.2, tilt: 0.7, c: 'peach' },
+  ];
+  const BUDS = [
+    { x: 42, y: 9, s: 7, rot: -0.25, c: 'pink' },
+    { x: 66, y: 10, s: 6.5, rot: 0.35, c: 'red' },
+    { x: 15, y: 50, s: 6, rot: -0.9, c: 'yellow' },
+    { x: 87, y: 40, s: 6, rot: 0.9, c: 'white' },
+  ];
+  FLOWERS.forEach((f, i) => { f.i = i; f.start = 1.9 + i * 0.32; f.phase = Math.random() * 6.28;
+    f.spin = Math.random() * 6.28; f.spots = Array.from({ length: 14 }, () => [Math.random(), Math.random() * 2 - 1]); });
+  BUDS.forEach((b, i) => { b.i = i + 20; b.start = 2.6 + i * 0.4; b.phase = Math.random() * 6.28; });
+
+  const LEAVES = [];
+  for (let i = 0; i < 16; i++) {
+    const side = i % 2 ? 1 : -1;
+    LEAVES.push({ ang: -Math.PI / 2 + side * (0.35 + Math.random() * 0.9), len: 14 + Math.random() * 14,
+      w: 1.6 + Math.random() * 1.2, from: 0.15 + Math.random() * 0.5, start: 1.2 + Math.random() * 1.6,
+      phase: Math.random() * 6.28, shade: Math.random() });
+  }
+
+  const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
+  const ease = (v) => { v = clamp01(v); return 1 - Math.pow(1 - v, 3); };
+  const rgb = (c, m = 1) => `rgb(${c[0] * m | 0},${c[1] * m | 0},${c[2] * m | 0})`;
+  const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+
+  function headPos(f, t) {
+    const sway = Math.sin(t * 0.7 + f.phase) * 0.9;
+    return { x: f.x + sway, y: f.y + Math.cos(t * 0.5 + f.phase) * 0.3 };
+  }
+
+  function stem(c, from, to, grow, width, color) {
+    if (grow <= 0) return;
+    const cx = (from.x + to.x) / 2 + (to.x - from.x) * 0.15, cy = from.y - (from.y - to.y) * 0.35;
+    c.beginPath(); c.moveTo(from.x, from.y);
+    const n = 24, m = Math.max(1, Math.round(n * grow));
+    let px = from.x, py = from.y;
+    for (let j = 1; j <= m; j++) {
+      const u = (j / n);
+      const a = 1 - u;
+      px = a * a * from.x + 2 * a * u * cx + u * u * to.x;
+      py = a * a * from.y + 2 * a * u * cy + u * u * to.y;
+      c.lineTo(px, py);
+    }
+    c.strokeStyle = color; c.lineWidth = width; c.lineCap = 'round'; c.stroke();
+    return { x: px, y: py };
+  }
+
+  function petalPath(c, L, w, curl) {
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.bezierCurveTo(L * 0.25, -w * 1.05, L * 0.7, -w * 0.95, L, curl);
+    c.bezierCurveTo(L * 0.7, w * 0.95 + curl * 0.3, L * 0.25, w * 1.05, 0, 0);
+  }
+
+  function drawLily(c, f, t) {
+    const o = ease((t - f.start) / 2.4);
+    if (t < f.start - 0.6) return;
+    const p = PAL[f.c];
+    const h = headPos(f, t);
+    const bud = clamp01((t - f.start + 0.6) / 0.6);
+    c.save();
+    c.translate(h.x, h.y);
+    c.rotate(f.rot + Math.sin(t * 0.9 + f.phase) * 0.05);
+    c.scale(1, f.tilt);
+    const S = f.s * 1.4;
+    const order = [0, 2, 4, 1, 3, 5]; // outer petals first, inner on top
+    for (const i of order) {
+      const outer = i % 2 === 0;
+      const fin = f.spin + i * Math.PI / 3;
+      const budA = -Math.PI / 2 + (i - 2.5) * 0.05;
+      let d = fin - budA; d = Math.atan2(Math.sin(d), Math.cos(d));
+      const a = budA + d * o;
+      const L = S * (0.35 + 0.65 * o) * (outer ? 1 : 0.94) * (0.5 + 0.5 * bud);
+      const w = S * (outer ? 0.2 : 0.26) * (0.4 + 0.6 * o);
+      const curl = S * 0.12 * o * (outer ? 1 : -1);
+      c.save(); c.rotate(a);
+      const g = c.createLinearGradient(0, 0, L, 0);
+      g.addColorStop(0, rgb(p.throat));
+      g.addColorStop(0.3, rgb(mix(p.throat, p.main, 0.85)));
+      g.addColorStop(0.75, rgb(p.main));
+      g.addColorStop(1, rgb(p.tip));
+      petalPath(c, L, w, curl);
+      c.fillStyle = g; c.fill();
+      // midrib
+      c.beginPath(); c.moveTo(L * 0.08, 0); c.quadraticCurveTo(L * 0.6, curl * 0.3, L * 0.92, curl * 0.85);
+      c.strokeStyle = rgb(mix(p.main, [255, 255, 255], 0.45)); c.lineWidth = S * 0.035; c.stroke();
+      // freckles
+      if (o > 0.4) {
+        c.fillStyle = rgb(p.spot);
+        for (let s = 0; s < 4; s++) {
+          const q = f.spots[(i * 4 + s) % f.spots.length];
+          c.beginPath(); c.arc(L * (0.18 + q[0] * 0.35), q[1] * w * 0.4, S * 0.035, 0, 6.29); c.fill();
+        }
+      }
+      c.restore();
+    }
+    // stamens
+    if (o > 0.25) {
+      const so = clamp01((o - 0.25) / 0.75);
+      for (let i = 0; i < 6; i++) {
+        const a = f.spin + 0.5 + i * Math.PI / 3 + Math.sin(i * 3.1) * 0.25;
+        const r = S * 0.62 * so;
+        const ex = Math.cos(a) * r, ey = Math.sin(a) * r;
+        c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(ex * 0.5 + ey * 0.15, ey * 0.5 - ex * 0.15, ex, ey);
+        c.strokeStyle = 'rgb(200,230,150)'; c.lineWidth = S * 0.035; c.stroke();
+        c.beginPath(); c.ellipse(ex, ey, S * 0.09, S * 0.045, a, 0, 6.29);
+        c.fillStyle = 'rgb(200,90,30)'; c.fill();
+      }
+      c.beginPath(); c.arc(0, 0, S * 0.07, 0, 6.29); c.fillStyle = 'rgb(170,220,110)'; c.fill();
+    }
+    c.restore();
+  }
+
+  function drawBud(c, b, t) {
+    const g = clamp01((t - b.start) / 1.4);
+    if (g <= 0) return;
+    const p = PAL[b.c];
+    const h = { x: b.x + Math.sin(t * 0.8 + b.phase) * 0.8, y: b.y };
+    c.save(); c.translate(h.x, h.y); c.rotate(b.rot + Math.sin(t * 1.1 + b.phase) * 0.06);
+    const L = b.s * 1.3 * (0.4 + 0.6 * g), w = b.s * 0.3;
+    const gr = c.createLinearGradient(0, L * 0.4, 0, -L);
+    gr.addColorStop(0, 'rgb(120,190,80)'); gr.addColorStop(0.6, rgb(mix([150, 200, 100], p.main, 0.6)));
+    gr.addColorStop(1, rgb(p.main));
+    c.beginPath(); c.moveTo(0, L * 0.35);
+    c.bezierCurveTo(w * 1.2, 0, w * 0.8, -L * 0.7, 0, -L);
+    c.bezierCurveTo(-w * 0.8, -L * 0.7, -w * 1.2, 0, 0, L * 0.35);
+    c.fillStyle = gr; c.fill();
+    c.restore();
+  }
+
+  function drawLeaf(c, lf, t) {
+    const g = ease((t - lf.start) / 1.6);
+    if (g <= 0) return;
+    const bx = BASE.x + (lf.ang + Math.PI / 2) * 2, by = BASE.y - 6 - lf.from * 22;
+    const a = lf.ang + Math.sin(t * 0.8 + lf.phase) * 0.05;
+    c.save(); c.translate(bx, by); c.rotate(a);
+    const L = lf.len * g, w = lf.w;
+    c.beginPath(); c.moveTo(0, 0);
+    c.bezierCurveTo(L * 0.3, -w * 1.4, L * 0.7, -w, L, w * 0.6);
+    c.bezierCurveTo(L * 0.7, w * 0.6, L * 0.3, w, 0, 0);
+    const gr = c.createLinearGradient(0, 0, L, 0);
+    const dark = [40 + lf.shade * 30, 120 + lf.shade * 40, 50];
+    gr.addColorStop(0, rgb(dark)); gr.addColorStop(1, rgb(mix(dark, [170, 230, 110], 0.7)));
+    c.fillStyle = gr; c.fill();
+    c.restore();
+  }
+
+  function drawBow(c, t) {
+    const g = ease((t - 0.3) / 1.2);
+    if (g <= 0) return;
+    const x = BASE.x, y = BASE.y - 2;
+    c.save(); c.translate(x, y); c.scale(g, g);
+    c.fillStyle = 'rgb(255,150,180)';
+    for (const sd of [-1, 1]) {
+      c.beginPath(); c.moveTo(0, 0);
+      c.bezierCurveTo(sd * 10, -7, sd * 12, 5, 0, 0); c.fill();
+      c.beginPath(); c.moveTo(0, 0);
+      c.quadraticCurveTo(sd * 4, 7, sd * 6 + Math.sin(t * 1.3 + sd) * 0.8, 13); c.lineTo(sd * 3, 12);
+      c.quadraticCurveTo(sd * 2, 6, 0, 0); c.fill();
+    }
+    c.beginPath(); c.arc(0, 0, 1.8, 0, 6.29); c.fillStyle = 'rgb(255,200,215)'; c.fill();
+    c.restore();
+  }
+
+  function paintScene(t) {
+    octx.setTransform(1, 0, 0, 1, 0, 0);
+    octx.clearRect(0, 0, off.width, off.height);
+    const sx = (k / cw) * SS, sy = (k / chh) * SS;
+    octx.setTransform(sx, 0, 0, sy, 0, 0);
+
+    const grow = ease(t / 2.2);
+    // stems behind everything
+    for (const f of FLOWERS) {
+      const h = headPos(f, t);
+      stem(octx, BASE, h, clamp01(grow * 1.05 - f.i * 0.01), 1.1, 'rgb(70,150,60)');
+    }
+    for (const b of BUDS) {
+      const h = { x: b.x + Math.sin(t * 0.8 + b.phase) * 0.8, y: b.y };
+      stem(octx, BASE, h, grow, 0.6, 'rgb(90,165,70)');
+    }
+    // gathered stems below the bow
+    for (let j = -3; j <= 3; j++) {
+      octx.beginPath(); octx.moveTo(BASE.x + j * 0.5, BASE.y);
+      octx.lineTo(BASE.x + j * 0.9, BASE.y + 14 * ease(t / 1.2));
+      octx.strokeStyle = 'rgb(60,135,55)'; octx.lineWidth = 0.8; octx.stroke();
+    }
+    for (const lf of LEAVES) drawLeaf(octx, lf, t);
+    for (const b of BUDS) drawBud(octx, b, t);
+    const sorted = FLOWERS.slice().sort((a, b) => a.y - b.y);
+    for (const f of sorted) drawLily(octx, f, t);
+    drawBow(octx, t);
+  }
+
+  // ---------- ascii render ----------
+  const colorCache = new Map();
+  function col(r, g, b) {
+    const key = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+    let s = colorCache.get(key);
+    if (!s) { s = `rgb(${(r >> 3) << 3},${(g >> 3) << 3},${(b >> 3) << 3})`; colorCache.set(key, s); }
+    return s;
+  }
+
+  let tick = 0;
+  function render(t) {
+    paintScene(t);
+    const img = octx.getImageData(0, 0, off.width, off.height).data;
+    const OW = off.width;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = '#050305'; ctx.fillRect(0, 0, W, H);
+    ctx.font = `bold ${fs}px ui-monospace, Menlo, Consolas, "Courier New", monospace`;
+    ctx.textBaseline = 'top';
+    const shift = (tick >> 2) * 7919;
+    const N = RAMP.length - 1;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        let r = 0, g = 0, b = 0, a = 0;
+        for (let yy = 0; yy < SS; yy++) {
+          let idx = ((y * SS + yy) * OW + x * SS) * 4;
+          for (let xx = 0; xx < SS; xx++, idx += 4) {
+            const al = img[idx + 3];
+            r += img[idx] * al; g += img[idx + 1] * al; b += img[idx + 2] * al; a += al;
+          }
+        }
+        if (a < 60) continue;
+        r /= a; g /= a; b /= a;
+        const cover = a / (255 * SS * SS);
+        const lum = (0.3 * r + 0.55 * g + 0.15 * b) / 255;
+        const n = rnd[(y * cols + x + shift) % rnd.length] - 0.5;
+        let v = cover * (0.5 + 0.7 * lum) + n * 0.2;
+        let ci = Math.round(clamp01(v) * N);
+        if (ci < 1) ci = 1;
+        const m = 0.8 + 0.35 * cover;
+        ctx.fillStyle = col(Math.min(255, r * m + 10) | 0, Math.min(255, g * m + 10) | 0, Math.min(255, b * m + 10) | 0);
+        ctx.fillText(RAMP[ci], x * cw, y * chh);
+      }
+    }
+    // a few floating sparkles once it's in bloom
+    if (t > 4) {
+      const sp = clamp01((t - 4) / 2);
+      for (let i = 0; i < 26; i++) {
+        const seed = rnd[i * 13 % rnd.length], seed2 = rnd[(i * 29 + 5) % rnd.length];
+        const life = (t * 0.12 + seed) % 1;
+        const px = (seed2 * 0.9 + 0.05) * W + Math.sin(t + i) * 6;
+        const py = H * (0.85 - life * 0.8);
+        const alpha = Math.sin(life * Math.PI) * sp;
+        ctx.fillStyle = `rgba(255,${200 + (i % 3) * 20},${210 - (i % 4) * 30},${alpha.toFixed(2)})`;
+        ctx.fillText(i % 3 ? '*' : '·', px, py);
+      }
+    }
+    tick++;
+  }
+
+  // ---------- loop ----------
+  let t0 = 0, running = false, msgShown = false, last = 0;
+  const msg = document.getElementById('msg');
+  function frame(now) {
+    if (!running) return;
+    if (now - last >= 33) {
+      last = now;
+      const t = (now - t0) / 1000;
+      render(t);
+      if (!msgShown && t > 7.5) { msgShown = true; msg.classList.add('show'); }
+    }
+    requestAnimationFrame(frame);
+  }
+  function start() {
+    t0 = performance.now(); msgShown = false; msg.classList.remove('show');
+    if (!running) { running = true; requestAnimationFrame(frame); }
+  }
+
+  layout();
+  let rz;
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(layout, 150); });
+
+  // ---------- intro + music ----------
+  const intro = document.getElementById('intro');
+  const song = document.getElementById('song');
+  const music = document.getElementById('music');
+  intro.addEventListener('click', () => {
+    intro.classList.add('out');
+    music.classList.add('on');
+    song.volume = 0.7;
+    song.play().then(() => music.classList.add('playing')).catch(() => {});
+    start();
+  }, { once: true });
+  music.addEventListener('click', () => {
+    if (song.paused) { song.play(); music.classList.add('playing'); }
+    else { song.pause(); music.classList.remove('playing'); }
+  });
+  document.getElementById('again').addEventListener('click', start);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) running = false;
+    else if (!intro.classList.contains('out')) return;
+    else if (!running) { running = true; requestAnimationFrame(frame); }
+  });
+})();
+</script>
+</body>
+</html>
